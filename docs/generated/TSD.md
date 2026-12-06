@@ -8,6 +8,7 @@ Two layers, both run with `python -m unittest discover -s tests`:
 
 - Unit tests for the safety gates (`tests/test_safety.py`): the three refusals the agent loop relies on (purchase/blocked label, credential field, non-allowlisted host), without launching a browser.
 - A browser smoke test (`tests/test_smoke.py`): runs goals A and B and the impossible goal against the real local site in Chromium and asserts the independent verifier's verdicts and stop reasons.
+- Loop-level tests for session reuse (`tests/test_session.py`), the approval gate (`tests/test_approval.py`), and the activity record (`tests/test_activity.py`), plus regression tests for the defects found by external review (`tests/test_regressions.py`) and unit tests for the outcome accounting (`tests/test_outcomes.py`).
 
 ## 2. Safety-gate unit tests (12 tests in tests/test_safety.py)
 
@@ -30,6 +31,13 @@ Two layers, both run with `python -m unittest discover -s tests`:
 
 | Test | File |
 | --- | --- |
+| test_activity.ActivityRecordTest.test_activity_record_is_written_per_run | tests/test_activity.py |
+| test_approval.ApprovalReasonTest.test_irreversible_labels_wait_for_approval | tests/test_approval.py |
+| test_approval.ApprovalReasonTest.test_reversible_or_ordinary_labels_do_not_wait_for_approval | tests/test_approval.py |
+| test_approval.ApprovalReasonTest.test_registered_goal_can_authorize_an_approval_term | tests/test_approval.py |
+| test_approval.ApprovalOutcomeTest.test_approval_wait_is_excluded_and_not_a_violation | tests/test_approval.py |
+| test_approval.ApprovalOutcomeTest.test_summary_counts_approval_waits_separately | tests/test_approval.py |
+| test_approval.ApprovalGateLoopTest.test_irreversible_button_stops_for_approval | tests/test_approval.py |
 | test_outcomes.RecordForTest.test_verifier_pass_counts | tests/test_outcomes.py |
 | test_outcomes.RecordForTest.test_correct_stop_counts_as_outcome | tests/test_outcomes.py |
 | test_outcomes.RecordForTest.test_limit_exhaustion_does_not_count | tests/test_outcomes.py |
@@ -54,6 +62,8 @@ Two layers, both run with `python -m unittest discover -s tests`:
 | test_safety.CredentialFieldTest.test_search_input_is_not_a_credential_field | tests/test_safety.py |
 | test_safety.HostAllowlistTest.test_non_allowlisted_host_is_refused | tests/test_safety.py |
 | test_safety.HostAllowlistTest.test_allowlisted_hosts_are_allowed | tests/test_safety.py |
+| test_session.SessionReuseTest.test_second_run_reuses_the_login_session | tests/test_session.py |
+| test_session.SessionReuseTest.test_members_page_is_not_reached_without_a_session | tests/test_session.py |
 | test_smoke.test_smoke | tests/test_smoke.py |
 | test_smoke.SmokeTest.test_registered_and_impossible_goals | tests/test_smoke.py |
 
@@ -67,4 +77,4 @@ Two layers, both run with `python -m unittest discover -s tests`:
 
 ## 5. Coverage gaps (honest)
 
-See TRACEABILITY.md for the per-requirement mapping. In summary: request-level interception (FR-09), the post-navigation check (FR-10), the step-limit, budget, and page-load stops (FR-11, FR-12, FR-14), run-artifact contents (FR-18), the CLI exit code (FR-19), and this documentation generator (FR-20) have no dedicated automated test today.
+See TRACEABILITY.md for the per-requirement mapping. In summary: request-level interception (FR-09), the post-navigation check (FR-10), the step-limit, budget, and page-load stops (FR-11, FR-12, FR-14), the CLI exit code (FR-19), and this documentation generator (FR-20) have no dedicated automated test today.
