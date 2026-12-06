@@ -101,6 +101,20 @@ Recorded on 2026-12-06 against the local demo site. The smoke test (`tests/test_
 
 See `runs/sample-summary.md` for the same results in summary form.
 
+## Sample output
+
+The full artifacts of the three runs above, recorded on 2026-12-06,
+are staged in `sample-output/`: the step-by-step logs
+(`steps.jsonl`), the run summaries (`summary.json`), and the
+screenshot taken at every step.
+
+- [sample-output/INDEX.md](sample-output/INDEX.md): what was run, and
+  what each file is.
+- `sample-output/goal-a/`: goal A, passed in 4 steps.
+- `sample-output/goal-b/`: goal B, passed in 2 steps.
+- `sample-output/goal-impossible/`: the impossible goal, stopped
+  after 3 identical failures with the reason recorded.
+
 ## Project structure
 
 ```
