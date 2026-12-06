@@ -136,9 +136,31 @@ browser-agent-lab/
     test_smoke.py    runs goals A, B, and the impossible goal; asserts the verdicts
     test_safety.py   unit tests for the safety gates: purchase label, password field, host allowlist
   runs/              per-run logs and screenshots (excluded from git, except sample-summary.md)
+  generate_docs.py   generates the documentation set below (stdlib only)
+  docs/generated/    BRD.md, PRD.md, SDD.md, TSD.md, TRACEABILITY.md (auto-generated, do not edit)
   requirements.txt
   LICENSE
 ```
+
+## Documentation (auto-generated)
+
+This project generates its own documentation set; it is not maintained
+by hand. `generate_docs.py` (standard library only, no Playwright
+needed) reads the codebase — the registered goals, the safety patterns,
+the `RunConfig` defaults, the site inventory, and the real test
+inventory — and writes five documents to `docs/generated/`:
+
+- `BRD.md`: business objectives (BO-1 to BO-5)
+- `PRD.md`: functional and non-functional requirements (FR-01 to FR-20, NFR-1 to NFR-5), with the recorded results
+- `SDD.md`: modules M1 to M8 mapped to the real files, and the design decisions behind them
+- `TSD.md`: the safety-gate unit tests, the browser smoke test, and the coverage gaps
+- `TRACEABILITY.md`: the BO → FR → Module → Test matrix, with honest gaps where a requirement has no dedicated test
+
+Regenerate it in any of three ways: `python generate_docs.py`,
+`python -m browser_agent_lab docs`, or simply run a goal — the set is
+regenerated automatically after every run completes, and a
+documentation failure never breaks the run or changes its exit code.
+Do not edit the generated files by hand; edit `generate_docs.py`.
 
 ## Limitations
 
