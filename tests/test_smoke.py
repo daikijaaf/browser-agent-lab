@@ -4,9 +4,11 @@ with a reason.
 
 Run with either:
     python tests/test_smoke.py
+    python -m unittest discover -s tests
     pytest tests/test_smoke.py
 """
 import sys
+import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -40,6 +42,16 @@ def test_smoke():
     assert not impossible.verdict.passed
     assert impossible.stop_reason == "same_failure_3_times", impossible.stop_reason
     print("smoke test passed")
+
+
+# Entry point for unittest discovery (the CI command). The plain
+# function above stays the entry point for direct script runs.
+test_smoke.__test__ = False  # pytest: collect the TestCase below instead
+
+
+class SmokeTest(unittest.TestCase):
+    def test_registered_and_impossible_goals(self) -> None:
+        test_smoke()
 
 
 if __name__ == "__main__":
