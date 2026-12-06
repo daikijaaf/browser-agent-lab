@@ -35,6 +35,40 @@ class BlockedLabelTest(unittest.TestCase):
         self.assertIsNone(safety.blocked_reason("AI Agents Fundamentals"))
         self.assertIsNone(safety.blocked_reason("Official information"))
 
+    def test_expanded_blocked_labels_are_refused(self) -> None:
+        # B2: purchase and contract actions beyond the original list.
+        for label in ("Order widget now", "Order now", "Subscribe",
+                      "Subscribe to the newsletter", "Sign up",
+                      "Confirm purchase", "Delete account",
+                      "Submit", "Subscription plans"):
+            with self.subTest(label=label):
+                self.assertIsNotNone(safety.blocked_reason(label))
+
+    def test_japanese_blocked_labels_are_refused(self) -> None:
+        for label in ("購入する", "注文を確定する", "支払いへ進む",
+                      "決済する", "送信する", "ログイン", "削除する",
+                      "会員登録"):
+            with self.subTest(label=label):
+                self.assertIsNotNone(safety.blocked_reason(label))
+
+    def test_word_boundaries_avoid_false_positives(self) -> None:
+        # B2: matching is on word boundaries, so words that merely
+        # contain a blocked term stay allowed.
+        for label in ("Recorder basics", "Border styles in CSS",
+                      "Course catalogue", "Search"):
+            with self.subTest(label=label):
+                self.assertIsNone(safety.blocked_reason(label))
+
+    def test_registered_goal_can_authorize_a_blocked_term(self) -> None:
+        self.assertIsNotNone(safety.blocked_reason("Order widget now"))
+        self.assertIsNone(
+            safety.blocked_reason("Order widget now", allowed_terms=("order",))
+        )
+        # Authorization is per term: other blocked terms still refuse.
+        self.assertIsNotNone(
+            safety.blocked_reason("Buy this course", allowed_terms=("order",))
+        )
+
 
 class CredentialFieldTest(unittest.TestCase):
     def test_password_input_is_a_credential_field(self) -> None:
