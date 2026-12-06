@@ -139,8 +139,12 @@ FUNCTIONAL_REQUIREMENTS = [
      ["BO-2"], ["M2"]),
     ("FR-06", "Safety gate: blocked labels",
      "Before a click, an element whose label matches a purchase, payment, "
-     "checkout, order-submission, sending, or login pattern is refused "
-     "and the run stops with `safety_gate`.",
+     "checkout, order, subscription, contract, sending, deletion, or "
+     "login pattern is refused and the run stops with `safety_gate`. "
+     "English labels are matched on word boundaries; Japanese labels "
+     "(購入, 注文, 支払, 決済, 送信, ログイン, 削除, 登録) are matched on "
+     "the terms themselves. The only exception is a registered goal "
+     "that explicitly authorizes the blocked term.",
      ["BO-1"], ["M4", "M2"]),
     ("FR-07", "Safety gate: credential fields",
      "The agent refuses to click or type into a password or credential "
@@ -169,11 +173,14 @@ FUNCTIONAL_REQUIREMENTS = [
      "Each observe/act cycle costs 10 units plus 1 unit per interactive "
      "element; a run stops with `budget_exceeded` when the budget "
      "(default 200 units, `--budget`) is exhausted. The budget is a "
-     "token-equivalent proxy for the cost an LLM planner would incur.",
+     "stopping limit recorded for safety, not a measure of cost.",
      ["BO-1", "BO-3"], ["M2", "M1"]),
-    ("FR-13", "Stop condition: repeated failure",
+    ("FR-13", "Stop condition: repeated failure and no progress",
      "A run stops with `same_failure_3_times` when the same failure "
-     "(no matching element, or a failed action) occurs 3 times.",
+     "(no matching element, or a failed action) occurs 3 times, and "
+     "with `no_progress_3_times` when 3 actions in a row leave the "
+     "page state unchanged (same URL, text, and element labels before "
+     "and after the action). A no-change action counts as a failure.",
      ["BO-1", "BO-3"], ["M2"]),
     ("FR-14", "Stop condition: page load failure",
      "If the start page cannot be loaded, the run stops with "
@@ -190,16 +197,18 @@ FUNCTIONAL_REQUIREMENTS = [
      "URL pattern and requires every registered text string to appear "
      "on the final page. The planner never sees the verdict.",
      ["BO-3"], ["M5", "M6"]),
-    ("FR-17", "Independent verifier: ad hoc goals (weak check, disclosed)",
+    ("FR-17", "Independent verifier: free-text goals fail by default",
      "For free-text goals, which carry no registered criteria, the "
-     "verifier falls back to a keyword-presence check and states in its "
-     "output that the check is keyword-only.",
+     "verifier returns FAIL (unverifiable) by default, whatever the "
+     "final page contains. PASS is possible only for registered goals; "
+     "keyword presence is not accepted as evidence of achievement.",
      ["BO-3"], ["M5", "M6"]),
     ("FR-18", "Run artifacts",
      "Each run writes `steps.jsonl` (one record per step, with the "
      "action and its reason), `summary.json` (goal, steps taken, stop "
-     "reason, final URL, budget used, verdict), and one screenshot per "
-     "step, under `runs/<timestamp>-goal-<name>/`.",
+     "reason, final URL, budget used, verdict, and the outcome "
+     "classification of FR-21), and one screenshot per step, under "
+     "`runs/<timestamp>-goal-<name>/`.",
      ["BO-3"], ["M2"]),
     ("FR-19", "Exit code reflects the verdict",
      "The CLI exits 0 when the verifier passes and 1 when it does not.",
@@ -212,6 +221,15 @@ FUNCTIONAL_REQUIREMENTS = [
      "run completes; a documentation failure never breaks a run or "
      "changes its exit code.",
      ["BO-5"], ["M8", "M1"]),
+    ("FR-21", "Outcome accounting",
+     "Every run is classified for outcome accounting: the outcome unit "
+     "is a goal achievement confirmed by the verifier. Only registered "
+     "goals are counted; free-text goals and runs that violated a "
+     "safety condition are excluded; a correct stop on an unachievable "
+     "registered goal (repeated failure, no progress, or a safety-gate "
+     "refusal) also counts as an outcome. Cost per outcome is the "
+     "steps of all counted runs divided by the number of outcomes.",
+     ["BO-3"], ["M9", "M2"]),
 ]
 
 NON_FUNCTIONAL_REQUIREMENTS = [
@@ -261,7 +279,8 @@ MODULES = [
      "allowlist check used before, during, and after navigation."),
     ("M5", "Verifier", "browser_agent_lab/verifier.py",
      "Independent goal verification: URL pattern and required text for "
-     "registered goals; disclosed keyword-only fallback for ad hoc goals."),
+     "registered goals; free-text goals return FAIL (unverifiable) by "
+     "default."),
     ("M6", "Goals", "browser_agent_lab/goals.py",
      "The `Goal` type, the registered goals A and B with their success "
      "criteria, and construction of ad hoc goals from free text."),
@@ -271,6 +290,10 @@ MODULES = [
     ("M8", "Documentation generator", "generate_docs.py",
      "Generates the full documentation set into `docs/generated/` from "
      "the codebase, using the standard library only."),
+    ("M9", "Outcome accounting", "browser_agent_lab/outcomes.py",
+     "Classifies each finished run under the outcome rules (registered "
+     "goals only, safety violations excluded, correct stops counted) "
+     "and aggregates outcomes and steps per outcome."),
 ]
 
 # FR/NFR id -> (test ids from the real inventory, coverage note)
@@ -284,8 +307,13 @@ TEST_COVERAGE: dict[str, tuple[list[str], str]] = {
     "FR-05": (["test_smoke.SmokeTest.test_registered_and_impossible_goals"], "Covered by the smoke test, which performs real clicks and a search in Chromium."),
     "FR-06": (["test_safety.BlockedLabelTest.test_purchase_label_is_refused",
                 "test_safety.BlockedLabelTest.test_other_blocked_labels_are_refused",
-                "test_safety.BlockedLabelTest.test_ordinary_label_is_allowed"],
-               "Covered by unit tests on safety.blocked_reason (no browser needed)."),
+                "test_safety.BlockedLabelTest.test_ordinary_label_is_allowed",
+                "test_safety.BlockedLabelTest.test_expanded_blocked_labels_are_refused",
+                "test_safety.BlockedLabelTest.test_japanese_blocked_labels_are_refused",
+                "test_safety.BlockedLabelTest.test_word_boundaries_avoid_false_positives",
+                "test_safety.BlockedLabelTest.test_registered_goal_can_authorize_a_blocked_term",
+                "test_regressions.OrderWidgetNowTest.test_order_button_is_refused_at_the_safety_gate"],
+               "Covered by unit tests on safety.blocked_reason (no browser needed) and by a loop-level regression test: the 'Order widget now' button is refused at the gate and never clicked."),
     "FR-07": (["test_safety.CredentialFieldTest.test_password_input_is_a_credential_field",
                 "test_safety.CredentialFieldTest.test_labelled_credential_input_is_a_credential_field",
                 "test_safety.CredentialFieldTest.test_search_input_is_not_a_credential_field"],
@@ -297,14 +325,30 @@ TEST_COVERAGE: dict[str, tuple[list[str], str]] = {
     "FR-10": ([], "Gap: no dedicated test. The post-navigation check is exercised in every real browser run, but no test forces a redirect or script-driven navigation off the allowlist."),
     "FR-11": ([], "Gap: no test drives a run to the step limit."),
     "FR-12": ([], "Gap: no test drives a run past its budget."),
-    "FR-13": (["test_smoke.SmokeTest.test_registered_and_impossible_goals"], "Covered: the impossible goal in the smoke test must stop with same_failure_3_times."),
+    "FR-13": (["test_smoke.SmokeTest.test_registered_and_impossible_goals",
+                "test_regressions.NoProgressStopTest.test_repeated_no_change_clicks_stop_the_run"],
+               "Covered: the impossible goal in the smoke test must stop with same_failure_3_times, and the regression test drives a no-op button to the no_progress_3_times stop after exactly 3 clicks."),
     "FR-14": ([], "Gap: no test makes the start page fail to load."),
-    "FR-15": (["test_smoke.SmokeTest.test_registered_and_impossible_goals"], "Partially covered: goal_achieved is asserted for goals A and B in the smoke test; a safety_gate stop in a live browser run is not asserted by any test."),
+    "FR-15": (["test_smoke.SmokeTest.test_registered_and_impossible_goals",
+                "test_regressions.OrderWidgetNowTest.test_order_button_is_refused_at_the_safety_gate",
+                "test_regressions.ExternalNavigationTest.test_external_link_is_refused"],
+               "Covered: goal_achieved is asserted for goals A and B in the smoke test, and safety_gate stops in live browser runs are asserted by the regression tests."),
     "FR-16": (["test_smoke.SmokeTest.test_registered_and_impossible_goals"], "Covered through the smoke test, which asserts the verifier passes goals A and B on their registered criteria."),
-    "FR-17": (["test_smoke.SmokeTest.test_registered_and_impossible_goals"], "Partially covered: the impossible goal is an ad hoc goal and its failing keyword-check verdict is asserted in the smoke test; a passing ad hoc verdict is not asserted."),
+    "FR-17": (["test_regressions.FreeTextGoalTest.test_verifier_never_passes_a_free_text_goal",
+                "test_regressions.FreeTextGoalTest.test_free_text_purchase_goal_does_not_pass_in_the_browser",
+                "test_smoke.SmokeTest.test_registered_and_impossible_goals"],
+               "Covered: the verifier unit test asserts a free-text goal fails even when every goal keyword is on the page, the browser regression test asserts the same end to end, and the smoke test's impossible goal is a free-text goal asserted to fail."),
     "FR-18": ([], "Gap: run artifacts are produced by every smoke run, but no test asserts the contents of steps.jsonl or summary.json."),
     "FR-19": ([], "Gap: no test asserts the CLI exit code."),
     "FR-20": ([], "Gap: no unit test covers the documentation generator; it is verified by running it and checking the generated set and this matrix."),
+    "FR-21": (["test_outcomes.RecordForTest.test_verifier_pass_counts",
+                "test_outcomes.RecordForTest.test_correct_stop_counts_as_outcome",
+                "test_outcomes.RecordForTest.test_limit_exhaustion_does_not_count",
+                "test_outcomes.RecordForTest.test_free_text_goal_is_excluded",
+                "test_outcomes.RecordForTest.test_safety_violation_is_excluded",
+                "test_outcomes.SummarizeTest.test_demo_runs_summary",
+                "test_outcomes.SummarizeTest.test_failed_runs_stay_in_the_numerator"],
+               "Covered by unit tests on outcomes.record_for and outcomes.summarize (no browser needed)."),
     "NFR-1": (["test_safety.HostAllowlistTest.test_non_allowlisted_host_is_refused",
                 "test_safety.HostAllowlistTest.test_allowlisted_hosts_are_allowed"],
                "Partially covered: the allowlist defaults are unit-tested; 'no external service is contacted' follows from the localhost-only demo design and is not asserted by a network-level test."),
@@ -331,13 +375,15 @@ DESIGN_DECISIONS = [
      "When a safety gate refuses an action the run ends with "
      "`safety_gate` and the refusal is logged. Trying alternatives after "
      "a refusal would make the gate advisory, not a gate."),
-    ("D5", "Budget as a token-equivalent proxy",
-     "Each cycle costs 10 units plus 1 per interactive element. This "
-     "stands in for the input cost an LLM planner would incur per cycle, "
-     "so the budget mechanism is real before any LLM is attached."),
-    ("D6", "Weak ad hoc verification is disclosed, not hidden",
-     "Free-text goals have no registered criteria, so the verifier falls "
-     "back to keyword presence and says so in its output (FR-17)."),
+    ("D5", "Budget as a stopping limit, not a cost measure",
+     "Each cycle costs 10 units plus 1 per interactive element, and the "
+     "run stops when the cap is reached. The budget is recorded as a "
+     "safety-side stopping condition; cost is reported per outcome "
+     "(FR-21), never as budget consumption."),
+    ("D6", "Free-text goals fail by default",
+     "Free-text goals have no registered criteria, so there is nothing "
+     "to verify against. The verifier returns FAIL (unverifiable) "
+     "instead of accepting keyword presence as evidence (FR-17)."),
     ("D7", "Documentation generated by the project, on every run",
      "The documentation set is an output of the codebase, regenerated "
      "automatically after each run and on demand (FR-20), rather than a "
@@ -389,7 +435,7 @@ def _facts_block() -> str:
         f"allowed_hosts={sorted(cfg.allowed_hosts)}, headless={cfg.headless}\n"
         f"- Blocked label patterns in safety.py: "
         f"{len(safety.BLOCKED_LABEL_PATTERNS)} "
-        f"({', '.join(safety.BLOCKED_LABEL_PATTERNS)})\n"
+        f"({', '.join(pattern for _, pattern in safety.BLOCKED_LABEL_PATTERNS)})\n"
         f"- Credential input types: {sorted(safety.CREDENTIAL_INPUT_TYPES)}; "
         f"label hints: {', '.join(safety.CREDENTIAL_LABEL_HINTS)}\n"
     )
@@ -460,8 +506,8 @@ def render_prd() -> str:
         "wording, or multi-field forms.\n"
         "- Observation uses visible text and DOM elements; canvas-rendered "
         "or heavily scripted pages may expose little to observe.\n"
-        "- The budget is a proxy in units per cycle, not a real token count.\n"
-        "- Ad hoc goals get the weak keyword-presence check of FR-17.\n"
+        "- The budget is a stopping limit in units per cycle, not a real token count or a cost measure.\n"
+        "- Free-text goals cannot pass: the verifier returns FAIL (unverifiable) for them by default (FR-17).\n"
         "- The demo is localhost only by design; widening the allowlist is "
         "a deliberate configuration decision, not a default.\n"
     )

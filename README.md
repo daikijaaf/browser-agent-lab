@@ -55,19 +55,21 @@ Every run ends with one of these reasons, written to the log and to `summary.jso
 | `goal_achieved` | The verifier confirmed the goal's success criteria on the current page |
 | `max_steps` | The step limit was reached (default 20, `--max-steps`) |
 | `same_failure_3_times` | The same failure (no matching element, or a failed action) occurred 3 times |
+| `no_progress_3_times` | 3 actions in a row left the page state unchanged (same URL, visible text, and element labels before and after the action). A no-change action counts as a failure |
 | `page_load_failed` | The start page could not be loaded |
-| `budget_exceeded` | The step budget ran out. Each observe and act cycle costs 10 units plus 1 unit per interactive element on the page. Default cap 200, set with `--budget`. This is a token-equivalent budget: it stands in for the input cost an LLM planner would incur per cycle |
+| `budget_exceeded` | The step budget ran out. Each observe and act cycle costs 10 units plus 1 unit per interactive element on the page. Default cap 200, set with `--budget`. The budget is a stopping limit recorded on the safety side, not a measure of cost; cost is reported per outcome (see Results) |
 | `safety_gate` | A safety gate refused the action (see below) |
 
 ## Safety gates
 
-- The agent refuses to click elements whose label matches purchase, payment, checkout, order submission, sending, or login patterns, and refuses to type into password or credential fields. The demo course page contains a "Buy this course" button, which the planner never selects for the demo goals and the gate would refuse in any case.
+- The agent refuses to click elements whose label matches a purchase, payment, checkout, order, subscription, contract, sending, deletion, or login pattern, in English or Japanese (購入, 注文, 支払, 決済, 送信, ログイン, 削除, 登録). English matching is on word boundaries, so labels that merely contain a blocked term ("Recorder", "Border") are not refused. The agent also refuses to type into password or credential fields. The only exception is a registered goal that explicitly authorizes a blocked term in its definition; a free-text goal can never authorize one. The demo course page contains a "Buy this course" button, which the planner never selects for the demo goals and the gate would refuse in any case.
 - Navigation is limited to an allowlist of hosts (localhost for the demo), enforced at three points:
   - Before a click: a link whose href leaves the allowlist is refused and stops the run with `safety_gate`.
   - At request level: every request the page makes is intercepted (`page.route`), and a request to a host outside the allowlist is aborted before it leaves the browser.
   - After navigation: the landed URL is checked again, because the pre-click href check cannot see redirects or script driven navigation. A landing outside the allowlist stops the run with `safety_gate`, and the landed URL is written to the log.
 - A run that hits a gate stops and reports it. It does not try to route around the gate.
-- The three refusals (purchase label, password field, non-allowlisted host) are covered by unit tests in `tests/test_safety.py`, which run without a browser. The browser runs themselves are covered by `tests/test_smoke.py`.
+- An action that leaves the page unchanged counts as a failure, and 3 no-change actions in a row stop the run (`no_progress_3_times`). A button that does nothing cannot be clicked until the budget runs out.
+- The refusals (purchase and contract labels in English and Japanese, password field, non-allowlisted host) are covered by unit tests in `tests/test_safety.py`, which run without a browser. The browser runs themselves are covered by `tests/test_smoke.py`, and the three defects found by an external review on 2026-12-06 (a no-op "Order widget now" button, a free-text goal returning PASS, navigation off the allowlist) are covered by loop-level regression tests in `tests/test_regressions.py`.
 
 ## The demo site
 
@@ -89,22 +91,51 @@ python3 -m venv .venv
 
 - Goal A: "Find the free AI agents course and open Unit 1"
 - Goal B: "Find the opening hours and closing day on the official information page"
-- A free-text goal can be passed to `--goal`. Ad hoc goals have no registered success criteria, so the verifier falls back to a keyword presence check and says so in its output.
+- A free-text goal can be passed to `--goal`. Free-text goals have no registered success criteria, so the verifier returns FAIL (unverifiable) for them by default: PASS is possible only for registered goals, and keyword presence on a page is not accepted as evidence that a goal was achieved.
 - Options: `--budget N`, `--max-steps N`, `--headed` to show the browser.
 - Exit code is 0 when the verifier passes and 1 when it does not.
 - Each run writes `steps.jsonl`, `summary.json`, and one screenshot per step under `runs/<timestamp>-goal-<name>/`.
 
-## Real results
+## Results
 
-Recorded on 2026-12-06 against the local demo site. The smoke test (`tests/test_smoke.py`) reproduces all three runs and passed. The three runs were repeated after the allowlist enforcement was extended (request interception and the post-navigation check, 2026-12-06) and produced identical step counts, budgets, and verdicts.
+Results are reported in outcomes first, in three layers. Usage figures (steps, budget) are never the headline metric; they appear only as the material for cost per outcome and in the breakdown.
 
-| Goal | Steps taken | Path | Stop reason | Budget used | Verifier |
-| --- | --- | --- | --- | --- | --- |
-| A | 4 | Home, Course catalogue, AI Agents Fundamentals, Unit 1 | goal_achieved | 61 of 200 | PASS: final URL matches `/unit1.html`, page contains "Unit 1" and "free AI Agents course" |
-| B | 2 | Home, Official information | goal_achieved | 27 of 200 | PASS: final URL matches `/info.html`, page contains "Opening hours: 9:00 to 18:00" and "Closed on Mondays" |
-| Impossible goal (quantum cooking masterclass, Unit 9) | 3 | Stayed on Home | same_failure_3_times | 42 of 200 | FAIL, as expected: no element on any page matched the goal, and the agent stopped with a reason instead of looping |
+### Layer 1: Outcomes
+
+**2 outcomes in 2 registered-goal runs (achievement rate 100%).**
+
+The outcome unit is "a goal achievement confirmed by the verifier" (see the outcome definition below). The third recorded run, the impossible goal, is a free-text goal and is excluded from the count by rule, not by choice of presentation.
+
+### Layer 2: Cost per outcome
+
+**3.0 steps per outcome** (6 steps over the 2 counted runs, divided by 2 outcomes). Failed runs and retries stay in the numerator; there were none in this run set.
+
+### Layer 3: Breakdown
+
+Recorded on 2026-12-06 against the local demo site. The smoke test (`tests/test_smoke.py`) reproduces all three runs and passed. The three runs were repeated after the allowlist enforcement was extended (request interception and the post-navigation check, 2026-12-06) and again after the no-progress stop, the expanded blocked labels, and the free-text FAIL default were added (2026-12-06), and produced identical step counts, budgets, and verdicts each time.
+
+| Goal | Steps taken | Path | Stop reason | Budget (stop-condition record) | Verifier | Counted as outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| A | 4 | Home, Course catalogue, AI Agents Fundamentals, Unit 1 | goal_achieved | 61 of 200 units | PASS: final URL matches `/unit1.html`, page contains "Unit 1" and "free AI Agents course" | Yes |
+| B | 2 | Home, Official information | goal_achieved | 27 of 200 units | PASS: final URL matches `/info.html`, page contains "Opening hours: 9:00 to 18:00" and "Closed on Mondays" | Yes |
+| Impossible goal (quantum cooking masterclass, Unit 9) | 3 | Stayed on Home | same_failure_3_times | 42 of 200 units | FAIL (unverifiable free-text goal): no element on any page matched the goal, and the agent stopped with a reason instead of looping | No: free-text goals are excluded |
+
+The budget column is a record of the stopping limit (how much of the cap the run consumed before it stopped), kept on the safety side. It is not a cost figure.
 
 See `runs/sample-summary.md` for the same results in summary form.
+
+### Outcome definition
+
+| Item | Definition |
+| --- | --- |
+| Unit name | A goal achievement confirmed by the verifier |
+| How one outcome is counted | One counted run that ends with a verifier PASS, or with a correct stop on a goal that cannot be achieved (stop reasons `same_failure_3_times`, `no_progress_3_times`, or a safety-gate refusal) |
+| Pass condition | The independent verifier (`browser_agent_lab/verifier.py`) confirms the goal's registered URL pattern and required text on the final page |
+| Who judges | The verifier module, which is separate from the agent and the planner and never shares state with them |
+| Denominator | Runs of registered goals (goals that carry success criteria in `browser_agent_lab/goals.py`), excluding safety-violating runs |
+| Excluded from the count | Free-text goals (no registered criteria; the verifier returns FAIL for them by default), and runs that violated a safety condition (for example, a navigation that landed outside the host allowlist). A run stopped BY a safety gate is not a violation and is not excluded on that ground |
+| Prerequisite work | Registering the goal with explicit success criteria (URL pattern and required text) before the run; unregistered goals are run for behaviour checks only and never enter the count |
+| Current value | 2 outcomes / 2 registered-goal runs, achievement rate 100%, 3.0 steps per outcome. Measured 2026-12-06 on the bundled local demo site; the run set is goals A and B plus one excluded free-text run |
 
 ## Sample output
 
@@ -131,13 +162,19 @@ browser-agent-lab/
     safety.py        blocked label patterns, credential fields, host allowlist
     verifier.py      independent goal verifier
     goals.py         registered goals with their success criteria
+    outcomes.py      outcome accounting: classification of each run and aggregation
   site/              the local demo site (8 HTML pages)
   tests/
-    test_smoke.py    runs goals A, B, and the impossible goal; asserts the verdicts
-    test_safety.py   unit tests for the safety gates: purchase label, password field, host allowlist
+    test_smoke.py       runs goals A, B, and the impossible goal; asserts the verdicts
+    test_safety.py      unit tests for the safety gates: blocked labels, password field, host allowlist
+    test_regressions.py loop-level regression tests for the defects found by external review (B1 to B4)
+    test_outcomes.py    unit tests for the outcome accounting rules
+    fixtures/site/      fixture pages for the regression tests (no-op buttons, an external link)
   runs/              per-run logs and screenshots (excluded from git, except sample-summary.md)
   generate_docs.py   generates the documentation set below (stdlib only)
   docs/generated/    BRD.md, PRD.md, SDD.md, TSD.md, TRACEABILITY.md (auto-generated, do not edit)
+  changes.json       machine-readable change log (outcomes before/after, regression results, decisions)
+  changes.md         the same change log in readable form
   requirements.txt
   LICENSE
 ```
@@ -151,8 +188,8 @@ the `RunConfig` defaults, the site inventory, and the real test
 inventory — and writes five documents to `docs/generated/`:
 
 - `BRD.md`: business objectives (BO-1 to BO-5)
-- `PRD.md`: functional and non-functional requirements (FR-01 to FR-20, NFR-1 to NFR-5), with the recorded results
-- `SDD.md`: modules M1 to M8 mapped to the real files, and the design decisions behind them
+- `PRD.md`: functional and non-functional requirements (FR-01 to FR-21, NFR-1 to NFR-5), with the recorded results
+- `SDD.md`: modules M1 to M9 mapped to the real files, and the design decisions behind them
 - `TSD.md`: the safety-gate unit tests, the browser smoke test, and the coverage gaps
 - `TRACEABILITY.md`: the BO → FR → Module → Test matrix, with honest gaps where a requirement has no dedicated test
 
@@ -166,8 +203,8 @@ Do not edit the generated files by hand; edit `generate_docs.py`.
 
 - The rule-based planner only follows keyword overlap between the goal and element labels. It cannot handle goals that require reading comprehension, pages whose labels do not resemble the goal wording, or multi-field forms.
 - Observation uses visible text and DOM elements. Canvas-rendered or heavily scripted pages may expose little to observe.
-- The budget is a proxy measured in units per cycle, not a real token count. It becomes a real token budget when an LLM planner is attached.
-- Ad hoc goals get a weak verifier check (keyword presence). Only registered goals carry exact success criteria.
+- The budget is a stopping limit measured in units per cycle, not a real token count and not a cost measure. It becomes a real token budget when an LLM planner is attached.
+- Free-text goals cannot pass. Only registered goals carry exact success criteria, and only registered goals enter the outcome count.
 - The demo is localhost only by design. The allowlist is configurable in `RunConfig`, but widening it is a deliberate decision, not a default.
 
 ## Next steps
