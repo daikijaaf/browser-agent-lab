@@ -62,8 +62,12 @@ Every run ends with one of these reasons, written to the log and to `summary.jso
 ## Safety gates
 
 - The agent refuses to click elements whose label matches purchase, payment, checkout, order submission, sending, or login patterns, and refuses to type into password or credential fields. The demo course page contains a "Buy this course" button, which the planner never selects for the demo goals and the gate would refuse in any case.
-- Navigation is limited to an allowlist of hosts (localhost for the demo). A link that leaves the allowlist stops the run with `safety_gate`.
+- Navigation is limited to an allowlist of hosts (localhost for the demo), enforced at three points:
+  - Before a click: a link whose href leaves the allowlist is refused and stops the run with `safety_gate`.
+  - At request level: every request the page makes is intercepted (`page.route`), and a request to a host outside the allowlist is aborted before it leaves the browser.
+  - After navigation: the landed URL is checked again, because the pre-click href check cannot see redirects or script driven navigation. A landing outside the allowlist stops the run with `safety_gate`, and the landed URL is written to the log.
 - A run that hits a gate stops and reports it. It does not try to route around the gate.
+- The three refusals (purchase label, password field, non-allowlisted host) are covered by unit tests in `tests/test_safety.py`, which run without a browser. The browser runs themselves are covered by `tests/test_smoke.py`.
 
 ## The demo site
 
@@ -80,6 +84,7 @@ python3 -m venv .venv
 .venv/bin/python -m browser_agent_lab run --goal B
 .venv/bin/python -m browser_agent_lab run --goal "Find the quantum cooking masterclass and open Unit 9"
 .venv/bin/python tests/test_smoke.py
+.venv/bin/python -m unittest discover -s tests
 ```
 
 - Goal A: "Find the free AI agents course and open Unit 1"
@@ -91,7 +96,7 @@ python3 -m venv .venv
 
 ## Real results
 
-Recorded on 2026-12-06 against the local demo site. The smoke test (`tests/test_smoke.py`) reproduces all three runs and passed.
+Recorded on 2026-12-06 against the local demo site. The smoke test (`tests/test_smoke.py`) reproduces all three runs and passed. The three runs were repeated after the allowlist enforcement was extended (request interception and the post-navigation check, 2026-12-06) and produced identical step counts, budgets, and verdicts.
 
 | Goal | Steps taken | Path | Stop reason | Budget used | Verifier |
 | --- | --- | --- | --- | --- | --- |
@@ -129,6 +134,7 @@ browser-agent-lab/
   site/              the local demo site (8 HTML pages)
   tests/
     test_smoke.py    runs goals A, B, and the impossible goal; asserts the verdicts
+    test_safety.py   unit tests for the safety gates: purchase label, password field, host allowlist
   runs/              per-run logs and screenshots (excluded from git, except sample-summary.md)
   requirements.txt
   LICENSE
