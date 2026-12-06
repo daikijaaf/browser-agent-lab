@@ -18,9 +18,9 @@ browser-agent-lab is a small browser agent that navigates a website toward a sta
 
 ## 3. Scope
 
-In scope: registered goals A and B and free-text goals against the bundled local practice site; the safety gates and stopping conditions in the PRD; run artifacts; and this auto-generated documentation set.
+In scope: registered goals A, B, and C and free-text goals against the bundled local practice site; the safety gates, the approval gate, and the stopping conditions in the PRD; session reuse on the practice site with its dummy credentials; run artifacts including the activity record; and this auto-generated documentation set.
 
-Out of scope: acting on real external websites (the demo is localhost only by design), purchases, sending, credential entry, and any LLM planner (the interface for one exists; none is attached).
+Out of scope: acting on real external websites (the demo is localhost only by design), purchases, sending, credential entry on any real site, and any LLM planner (the interface for one exists; none is attached).
 
 ## 4. Success criteria (business level)
 
@@ -32,8 +32,9 @@ Out of scope: acting on real external websites (the demo is localhost only by de
 
 ## Facts read from the codebase at generation time
 
-- Registered goals: A: "Find the free AI agents course and open Unit 1" (URL pattern `/unit1\.html$`, required text: 'Unit 1', 'free AI Agents course'); B: "Find the opening hours and closing day on the official information page" (URL pattern `/info\.html$`, required text: 'Opening hours: 9:00 to 18:00', 'Closed on Mondays')
-- Practice site: 8 HTML pages (course-ai-agents.html, course-python.html, course-spreadsheet.html, courses.html, index.html, info.html, unit1.html, unit2.html)
-- RunConfig defaults: max_steps=20, max_same_failure=3, budget_units=200, allowed_hosts=['127.0.0.1', 'localhost'], headless=True
-- Blocked label patterns in safety.py: 25 (\bbuy\b, \bpurchase\b, \bpay(ment)?\b, \bcheckout\b, \border\b, \bsubmit order\b, \bplace order\b, \bsubscri(be|ption)\b, \bsign ?up\b, \bsign ?in\b, \blog ?in\b, \blogin\b, \bsend\b, \bsubmit\b, \bconfirm\b, \bdelete\b, \bpassword\b, 購入, 注文, 支払, 決済, 送信, ログイン, 削除, 登録)
+- Registered goals: A: "Find the free AI agents course and open Unit 1" (URL pattern `/unit1\.html$`, required text: 'Unit 1', 'free AI Agents course'); B: "Find the opening hours and closing day on the official information page" (URL pattern `/info\.html$`, required text: 'Opening hours: 9:00 to 18:00', 'Closed on Mondays'); C: "Open the members page" (URL pattern `/member\.html$`, required text: 'Members area', 'Welcome back')
+- Practice site: 10 HTML pages (course-ai-agents.html, course-python.html, course-spreadsheet.html, courses.html, index.html, info.html, login.html, member.html, unit1.html, unit2.html)
+- RunConfig defaults: max_steps=20, max_same_failure=3, max_no_progress=3, budget_units=200, allowed_hosts=['127.0.0.1', 'localhost'], headless=True, profile_dir=None, auto_login=False
+- Approval-gate terms in safety.py: submit, send, post, pay, confirm, delete, 送信, 投稿, 支払, 決済, 確定, 削除
+- Blocked label patterns in safety.py: 28 (\bbuy\b, \bpurchase\b, \bpay(ment)?\b, \bcheckout\b, \border\b, \bsubmit order\b, \bplace order\b, \bsubscri(be|ption)\b, \bsign ?up\b, \bsign ?in\b, \blog ?in\b, \blogin\b, \bsend\b, \bsubmit\b, \bpost\b, \bconfirm\b, \bdelete\b, \bpassword\b, 購入, 注文, 支払, 決済, 送信, 投稿, 確定, ログイン, 削除, 登録)
 - Credential input types: ['password']; label hints: password, username, email address, credit card, card number
