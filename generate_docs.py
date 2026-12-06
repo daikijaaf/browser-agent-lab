@@ -207,7 +207,8 @@ FUNCTIONAL_REQUIREMENTS = [
      "Each run writes `steps.jsonl` (one record per step, with the "
      "action and its reason), `summary.json` (goal, steps taken, stop "
      "reason, final URL, budget used, verdict, and the outcome "
-     "classification of FR-21), and one screenshot per step, under "
+     "classification of FR-21), `activity.md` (the human-readable "
+     "activity record of FR-24), and one screenshot per step, under "
      "`runs/<timestamp>-goal-<name>/`.",
      ["BO-3"], ["M2"]),
     ("FR-19", "Exit code reflects the verdict",
@@ -227,9 +228,42 @@ FUNCTIONAL_REQUIREMENTS = [
      "goals are counted; free-text goals and runs that violated a "
      "safety condition are excluded; a correct stop on an unachievable "
      "registered goal (repeated failure, no progress, or a safety-gate "
-     "refusal) also counts as an outcome. Cost per outcome is the "
-     "steps of all counted runs divided by the number of outcomes.",
+     "refusal) also counts as an outcome. A run stopped at the "
+     "approval gate (FR-23) is excluded from the count entirely "
+     "(neither numerator nor denominator) and is reported separately "
+     "from safety violations. Cost per outcome is the steps of all "
+     "counted runs divided by the number of outcomes.",
      ["BO-3"], ["M9", "M2"]),
+    ("FR-22", "Session reuse with a persistent profile (B5)",
+     "The practice site has a login page and a members page; a "
+     "successful login sets a persistent session cookie and the "
+     "members page shows its content only with that cookie. With "
+     "`--profile DIR` the browser runs in a persistent profile "
+     "(Playwright `launch_persistent_context`), and with `--login` "
+     "the session helper makes sure a session exists before the goal "
+     "loop starts: an existing session in the profile is reused, and "
+     "the login form is filled only when there is no session. The "
+     "only credentials are the practice site's dummy values. A failed "
+     "login stops the run with `login_failed`.",
+     ["BO-1", "BO-2"], ["M10", "M2", "M7", "M1"]),
+    ("FR-23", "Approval gate for irreversible actions (B6)",
+     "Before a click, an element whose label names an irreversible "
+     "action (sending, posting, paying, submitting, confirming, "
+     "deleting; 送信, 投稿, 支払, 決済, 確定, 削除) stops the run with "
+     "`approval_required`: the action is neither performed nor refused "
+     "outright, it waits for the owner's approval. The approval "
+     "classification is checked before the plain blocked "
+     "classification (FR-06), and a registered goal may authorize a "
+     "specific term as in FR-06. The stop is recorded in the run "
+     "summary and in the outcome accounting (FR-21) separately from "
+     "safety violations.",
+     ["BO-1", "BO-3"], ["M4", "M2", "M9"]),
+    ("FR-24", "Human-readable activity record (B7)",
+     "Each run writes `activity.md` into its run directory: the start "
+     "and finish times, the goal, the pages opened, every action with "
+     "its reason, the verifier's verdict and details, the outcome "
+     "classification, and where and why the run stopped.",
+     ["BO-3"], ["M2"]),
 ]
 
 NON_FUNCTIONAL_REQUIREMENTS = [
@@ -268,32 +302,43 @@ MODULES = [
      "exit code from the verdict, and the post-run documentation hook."),
     ("M2", "Agent loop", "browser_agent_lab/agent.py",
      "Local site server, observation extraction, the observe/plan/"
-     "safety/act/verify loop, all stopping conditions, request "
-     "interception, post-navigation allowlist check, step logging, "
-     "screenshots, and the run summary."),
+     "safety/act/verify loop, all stopping conditions (including the "
+     "approval-gate stop), request interception, post-navigation "
+     "allowlist check, persistent-context launch when a profile is "
+     "configured, step logging, screenshots, the run summary, and "
+     "the human-readable activity record."),
     ("M3", "Planner", "browser_agent_lab/planner.py",
      "The `Planner` interface, `Observation`/`Element`/`Action` types, "
      "goal keyword extraction, label scoring, and `RuleBasedPlanner`."),
     ("M4", "Safety gates", "browser_agent_lab/safety.py",
-     "Blocked label patterns, credential-field detection, and the host "
-     "allowlist check used before, during, and after navigation."),
+     "Blocked label patterns, the approval classification for "
+     "irreversible labels (a subset of the blocked vocabulary), "
+     "credential-field detection, and the host allowlist check used "
+     "before, during, and after navigation."),
     ("M5", "Verifier", "browser_agent_lab/verifier.py",
      "Independent goal verification: URL pattern and required text for "
      "registered goals; free-text goals return FAIL (unverifiable) by "
      "default."),
     ("M6", "Goals", "browser_agent_lab/goals.py",
-     "The `Goal` type, the registered goals A and B with their success "
-     "criteria, and construction of ad hoc goals from free text."),
+     "The `Goal` type, the registered goals A, B, and C with their "
+     "success criteria, and construction of ad hoc goals from free text."),
     ("M7", "Practice site", "site/*.html",
      "The bundled fictional training-course site (Northwind Learning) "
-     "the demo runs against."),
+     "the demo runs against, including the login page and the members "
+     "page used for session reuse."),
     ("M8", "Documentation generator", "generate_docs.py",
      "Generates the full documentation set into `docs/generated/` from "
      "the codebase, using the standard library only."),
     ("M9", "Outcome accounting", "browser_agent_lab/outcomes.py",
      "Classifies each finished run under the outcome rules (registered "
-     "goals only, safety violations excluded, correct stops counted) "
-     "and aggregates outcomes and steps per outcome."),
+     "goals only, safety violations excluded, correct stops counted, "
+     "approval waits excluded and reported separately) and aggregates "
+     "outcomes and steps per outcome."),
+    ("M10", "Session reuse", "browser_agent_lab/session.py",
+     "Checks for an existing practice-site login session in the "
+     "browser profile and, when there is none, logs in with the "
+     "practice site's dummy credentials. Runs only as an explicit "
+     "opt-in before the goal loop, never as a planner-chosen action."),
 ]
 
 # FR/NFR id -> (test ids from the real inventory, coverage note)
@@ -338,7 +383,7 @@ TEST_COVERAGE: dict[str, tuple[list[str], str]] = {
                 "test_regressions.FreeTextGoalTest.test_free_text_purchase_goal_does_not_pass_in_the_browser",
                 "test_smoke.SmokeTest.test_registered_and_impossible_goals"],
                "Covered: the verifier unit test asserts a free-text goal fails even when every goal keyword is on the page, the browser regression test asserts the same end to end, and the smoke test's impossible goal is a free-text goal asserted to fail."),
-    "FR-18": ([], "Gap: run artifacts are produced by every smoke run, but no test asserts the contents of steps.jsonl or summary.json."),
+    "FR-18": (["test_activity.ActivityRecordTest.test_activity_record_is_written_per_run"], "Partially covered: the activity.md artifact is asserted by a dedicated test; the contents of steps.jsonl and summary.json are produced by every run but not asserted."),
     "FR-19": ([], "Gap: no test asserts the CLI exit code."),
     "FR-20": ([], "Gap: no unit test covers the documentation generator; it is verified by running it and checking the generated set and this matrix."),
     "FR-21": (["test_outcomes.RecordForTest.test_verifier_pass_counts",
@@ -347,8 +392,20 @@ TEST_COVERAGE: dict[str, tuple[list[str], str]] = {
                 "test_outcomes.RecordForTest.test_free_text_goal_is_excluded",
                 "test_outcomes.RecordForTest.test_safety_violation_is_excluded",
                 "test_outcomes.SummarizeTest.test_demo_runs_summary",
-                "test_outcomes.SummarizeTest.test_failed_runs_stay_in_the_numerator"],
-               "Covered by unit tests on outcomes.record_for and outcomes.summarize (no browser needed)."),
+                "test_outcomes.SummarizeTest.test_failed_runs_stay_in_the_numerator",
+                "test_approval.ApprovalOutcomeTest.test_approval_wait_is_excluded_and_not_a_violation",
+                "test_approval.ApprovalOutcomeTest.test_summary_counts_approval_waits_separately"],
+               "Covered by unit tests on outcomes.record_for and outcomes.summarize (no browser needed), including the approval-wait exclusion."),
+    "FR-22": (["test_session.SessionReuseTest.test_second_run_reuses_the_login_session",
+                "test_session.SessionReuseTest.test_members_page_is_not_reached_without_a_session"],
+               "Covered at loop level: the first run with a fresh persistent profile logs in and passes goal C; the second run, on the reopened profile, passes with a session_reused record and no login step. Without a session, goal C cannot pass."),
+    "FR-23": (["test_approval.ApprovalReasonTest.test_irreversible_labels_wait_for_approval",
+                "test_approval.ApprovalReasonTest.test_reversible_or_ordinary_labels_do_not_wait_for_approval",
+                "test_approval.ApprovalReasonTest.test_registered_goal_can_authorize_an_approval_term",
+                "test_approval.ApprovalGateLoopTest.test_irreversible_button_stops_for_approval"],
+               "Covered by unit tests on safety.approval_reason (no browser needed) and by a loop-level test: the 'Post announcement' button stops the run with approval_required and is never clicked."),
+    "FR-24": (["test_activity.ActivityRecordTest.test_activity_record_is_written_per_run"],
+               "Covered: a real browser run's activity.md is asserted to exist and to carry the goal, the start time, the pages opened, the stop reason, the verdict, and the outcome line."),
     "NFR-1": (["test_safety.HostAllowlistTest.test_non_allowlisted_host_is_refused",
                 "test_safety.HostAllowlistTest.test_allowlisted_hosts_are_allowed"],
                "Partially covered: the allowlist defaults are unit-tested; 'no external service is contacted' follows from the localhost-only demo design and is not asserted by a network-level test."),
@@ -388,6 +445,21 @@ DESIGN_DECISIONS = [
      "The documentation set is an output of the codebase, regenerated "
      "automatically after each run and on demand (FR-20), rather than a "
      "separate hand-maintained document set that can drift from the code."),
+    ("D8", "Approval gate distinct from the safety refusal",
+     "Irreversible actions (sending, posting, paying, submitting, "
+     "confirming, deleting) are not refused outright and never "
+     "performed silently: the run stops with `approval_required` and "
+     "the stop is recorded separately from safety violations (FR-23). "
+     "The pattern is taken from Aside via requirement C14: the agent "
+     "works inside the owner's session, and what cannot be undone "
+     "waits for the owner."),
+    ("D9", "Session reuse is an opt-in, outside the planner",
+     "Logging in is done by the session helper before the goal loop, "
+     "only when `--login` is given, and only with the practice site's "
+     "dummy credentials (FR-22). The planner's gates still refuse "
+     "credential fields and login labels for planner-chosen actions; "
+     "the owner's explicit opt-in is a different path from an agent "
+     "deciding to log in on its own."),
 ]
 
 RECORDED_RESULTS = [
@@ -431,8 +503,12 @@ def _facts_block() -> str:
         f"- Practice site: {len(pages)} HTML pages ({', '.join(pages)})\n"
         f"- RunConfig defaults: max_steps={cfg.max_steps}, "
         f"max_same_failure={cfg.max_same_failure}, "
+        f"max_no_progress={cfg.max_no_progress}, "
         f"budget_units={cfg.budget_units}, "
-        f"allowed_hosts={sorted(cfg.allowed_hosts)}, headless={cfg.headless}\n"
+        f"allowed_hosts={sorted(cfg.allowed_hosts)}, headless={cfg.headless}, "
+        f"profile_dir={cfg.profile_dir}, auto_login={cfg.auto_login}\n"
+        f"- Approval-gate terms in safety.py: "
+        f"{', '.join(safety.APPROVAL_TERMS)}\n"
         f"- Blocked label patterns in safety.py: "
         f"{len(safety.BLOCKED_LABEL_PATTERNS)} "
         f"({', '.join(pattern for _, pattern in safety.BLOCKED_LABEL_PATTERNS)})\n"
@@ -455,14 +531,16 @@ def render_brd() -> str:
         "## 2. Business objectives\n\n"
         + _table(["ID", "Objective", "Statement"], rows)
         + "\n## 3. Scope\n\n"
-        "In scope: registered goals A and B and free-text goals against the "
-        "bundled local practice site; the safety gates and stopping "
-        "conditions in the PRD; run artifacts; and this auto-generated "
+        "In scope: registered goals A, B, and C and free-text goals against the "
+        "bundled local practice site; the safety gates, the approval gate, "
+        "and the stopping conditions in the PRD; session reuse on the "
+        "practice site with its dummy credentials; run artifacts "
+        "including the activity record; and this auto-generated "
         "documentation set.\n\n"
         "Out of scope: acting on real external websites (the demo is "
-        "localhost only by design), purchases, sending, credential entry, "
-        "and any LLM planner (the interface for one exists; none is "
-        "attached).\n\n"
+        "localhost only by design), purchases, sending, credential entry "
+        "on any real site, and any LLM planner (the interface for one "
+        "exists; none is attached).\n\n"
         "## 4. Success criteria (business level)\n\n"
         "- Both registered goals are achieved and independently verified.\n"
         "- An impossible goal stops with a recorded reason instead of looping.\n"
@@ -553,8 +631,10 @@ def render_sdd() -> str:
         + _table(["ID", "Decision", "Rationale"], dec_rows)
         + "\n## 4. Stopping conditions (enforced in M2)\n\n"
         "`goal_achieved`, `max_steps`, `same_failure_3_times`, "
-        "`page_load_failed`, `budget_exceeded`, `safety_gate`. Each is "
-        "written to the step log and to `summary.json`.\n\n"
+        "`no_progress_3_times`, `page_load_failed`, `budget_exceeded`, "
+        "`safety_gate`, `approval_required`, `login_failed`. Each is "
+        "written to the step log, to `summary.json`, and to the "
+        "activity record.\n\n"
         + _facts_block()
     )
 
@@ -574,7 +654,13 @@ def render_tsd(inventory: list[dict]) -> str:
         "credential field, non-allowlisted host), without launching a browser.\n"
         "- A browser smoke test (`tests/test_smoke.py`): runs goals A and B "
         "and the impossible goal against the real local site in Chromium and "
-        "asserts the independent verifier's verdicts and stop reasons.\n\n"
+        "asserts the independent verifier's verdicts and stop reasons.\n"
+        "- Loop-level tests for session reuse (`tests/test_session.py`), "
+        "the approval gate (`tests/test_approval.py`), and the activity "
+        "record (`tests/test_activity.py`), plus regression tests for the "
+        "defects found by external review (`tests/test_regressions.py`) "
+        "and unit tests for the outcome accounting "
+        "(`tests/test_outcomes.py`).\n\n"
         f"## 2. Safety-gate unit tests ({len(safety_rows)} tests in tests/test_safety.py)\n\n"
         + _table(["Test", "File"], safety_rows)
         + "\n## 3. Full test inventory (parsed from tests/ at generation time)\n\n"
@@ -585,7 +671,7 @@ def render_tsd(inventory: list[dict]) -> str:
         "See TRACEABILITY.md for the per-requirement mapping. In summary: "
         "request-level interception (FR-09), the post-navigation check "
         "(FR-10), the step-limit, budget, and page-load stops (FR-11, "
-        "FR-12, FR-14), run-artifact contents (FR-18), the CLI exit code "
+        "FR-12, FR-14), the CLI exit code "
         "(FR-19), and this documentation generator (FR-20) have no "
         "dedicated automated test today.\n"
     )

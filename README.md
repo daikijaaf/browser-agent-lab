@@ -30,7 +30,7 @@ plan     -> RuleBasedPlanner scores each element label against the goal keywords
    |        and returns one Action (click, fill the search box, or none),
    |        with the reason recorded
    v
-safety   -> blocked label, credential field, and host allowlist checks
+safety   -> blocked label, approval gate, credential field, and host allowlist checks
    |
    v
 act      -> click or type in the real browser, one screenshot per step
@@ -59,6 +59,8 @@ Every run ends with one of these reasons, written to the log and to `summary.jso
 | `page_load_failed` | The start page could not be loaded |
 | `budget_exceeded` | The step budget ran out. Each observe and act cycle costs 10 units plus 1 unit per interactive element on the page. Default cap 200, set with `--budget`. The budget is a stopping limit recorded on the safety side, not a measure of cost; cost is reported per outcome (see Results) |
 | `safety_gate` | A safety gate refused the action (see below) |
+| `approval_required` | The planned action is irreversible (sending, posting, paying, submitting, confirming, deleting), so the run stopped to wait for the owner's approval instead of performing it (see Approval gate below) |
+| `login_failed` | An opted-in login (`--login`) did not produce a session on the practice site |
 
 ## Safety gates
 
@@ -71,9 +73,17 @@ Every run ends with one of these reasons, written to the log and to `summary.jso
 - An action that leaves the page unchanged counts as a failure, and 3 no-change actions in a row stop the run (`no_progress_3_times`). A button that does nothing cannot be clicked until the budget runs out.
 - The refusals (purchase and contract labels in English and Japanese, password field, non-allowlisted host) are covered by unit tests in `tests/test_safety.py`, which run without a browser. The browser runs themselves are covered by `tests/test_smoke.py`, and the three defects found by an external review on 2026-12-06 (a no-op "Order widget now" button, a free-text goal returning PASS, navigation off the allowlist) are covered by loop-level regression tests in `tests/test_regressions.py`.
 
+### Approval gate
+
+Some labels name an action that cannot be undone once performed: sending, posting, paying, submitting, confirming, deleting (送信, 投稿, 支払, 決済, 確定, 削除). Those are a separate classification from the safety refusals above. The agent neither performs them nor refuses them outright: the run stops with `approval_required` and waits for the owner's approval. The classification reuses the blocked vocabulary (every approval term is also a blocked term) and is checked first, so an irreversible label is reported as an approval wait, not as a safety refusal. In the outcome accounting, an approval stop is recorded separately from safety violations and is excluded from the count entirely (neither numerator nor denominator): the outcome is undecided until the owner decides. Purchases that are still only labels at this stage (buy, order, checkout, subscribe) keep their existing safety-refusal behaviour. Covered by unit and loop-level tests in `tests/test_approval.py`: the "Post announcement" button on the fixture page stops the run and is never clicked.
+
+### Session reuse
+
+Following the pattern of agents that work inside the owner's own browser session, the agent can run in a persistent browser profile and reuse a login session instead of starting logged out every time. The practice site has a login page and a members page; a successful login sets a persistent session cookie, and the members page shows its content only with that cookie. With `--profile DIR` the browser runs in a persistent profile (Playwright `launch_persistent_context`); with `--login`, a session helper makes sure a session exists before the goal loop starts, reusing the profile's session when there is one and filling the login form only when there is not. The only credentials are the practice site's dummy account (username `demo`, password `demo-pass`, printed on the login page); no real account is involved, and logging in is an explicit opt-in performed by the session helper, never a planner-chosen action. Registered goal C ("Open the members page") proves it: the first run with a fresh profile logs in and passes, the second run on the reopened profile passes with a `session_reused` step and no login. Covered by loop-level tests in `tests/test_session.py`.
+
 ## The demo site
 
-`site/` is a small fictional training-course site (Northwind Learning): a home page, a course catalogue with a working search box, course pages with units, and an official information page with opening hours. The agent serves it on a local ephemeral port at the start of each run. No external service is contacted.
+`site/` is a small fictional training-course site (Northwind Learning): a home page, a course catalogue with a working search box, course pages with units, an official information page with opening hours, and a login page and members page for the session-reuse demo. The agent serves it on a local ephemeral port at the start of each run. No external service is contacted.
 
 ## How to run
 
@@ -84,6 +94,7 @@ python3 -m venv .venv
 
 .venv/bin/python -m browser_agent_lab run --goal A
 .venv/bin/python -m browser_agent_lab run --goal B
+.venv/bin/python -m browser_agent_lab run --goal C --profile ./profile --login
 .venv/bin/python -m browser_agent_lab run --goal "Find the quantum cooking masterclass and open Unit 9"
 .venv/bin/python tests/test_smoke.py
 .venv/bin/python -m unittest discover -s tests
@@ -91,10 +102,11 @@ python3 -m venv .venv
 
 - Goal A: "Find the free AI agents course and open Unit 1"
 - Goal B: "Find the opening hours and closing day on the official information page"
+- Goal C: "Open the members page". It needs a login session: run it with `--profile DIR --login`. The first run logs in with the practice site's dummy credentials; later runs with the same profile reuse the stored session and do not log in again.
 - A free-text goal can be passed to `--goal`. Free-text goals have no registered success criteria, so the verifier returns FAIL (unverifiable) for them by default: PASS is possible only for registered goals, and keyword presence on a page is not accepted as evidence that a goal was achieved.
-- Options: `--budget N`, `--max-steps N`, `--headed` to show the browser.
+- Options: `--budget N`, `--max-steps N`, `--headed` to show the browser, `--profile DIR` for a persistent browser profile, `--login` to establish or reuse a practice-site session before the run.
 - Exit code is 0 when the verifier passes and 1 when it does not.
-- Each run writes `steps.jsonl`, `summary.json`, and one screenshot per step under `runs/<timestamp>-goal-<name>/`.
+- Each run writes `steps.jsonl`, `summary.json`, a human-readable `activity.md` (time, pages opened, actions taken, verifier result, and where and why the run stopped), and one screenshot per step under `runs/<timestamp>-goal-<name>/`.
 
 ## Results
 
@@ -133,7 +145,7 @@ See `runs/sample-summary.md` for the same results in summary form.
 | Pass condition | The independent verifier (`browser_agent_lab/verifier.py`) confirms the goal's registered URL pattern and required text on the final page |
 | Who judges | The verifier module, which is separate from the agent and the planner and never shares state with them |
 | Denominator | Runs of registered goals (goals that carry success criteria in `browser_agent_lab/goals.py`), excluding safety-violating runs |
-| Excluded from the count | Free-text goals (no registered criteria; the verifier returns FAIL for them by default), and runs that violated a safety condition (for example, a navigation that landed outside the host allowlist). A run stopped BY a safety gate is not a violation and is not excluded on that ground |
+| Excluded from the count | Free-text goals (no registered criteria; the verifier returns FAIL for them by default), runs that violated a safety condition (for example, a navigation that landed outside the host allowlist), and runs stopped at the approval gate (recorded separately from safety violations: the outcome is undecided until the owner approves or declines). A run stopped BY a safety gate is not a violation and is not excluded on that ground |
 | Prerequisite work | Registering the goal with explicit success criteria (URL pattern and required text) before the run; unregistered goals are run for behaviour checks only and never enter the count |
 | Current value | 2 outcomes / 2 registered-goal runs, achievement rate 100%, 3.0 steps per outcome. Measured 2026-12-06 on the bundled local demo site; the run set is goals A and B plus one excluded free-text run |
 
@@ -157,19 +169,23 @@ screenshot taken at every step.
 browser-agent-lab/
   browser_agent_lab/
     __main__.py      CLI entry point
-    agent.py         the loop, local site server, logging, screenshots
+    agent.py         the loop, local site server, logging, screenshots, activity record
     planner.py       Planner interface and the rule-based planner
-    safety.py        blocked label patterns, credential fields, host allowlist
+    safety.py        blocked label patterns, approval classification, credential fields, host allowlist
+    session.py       session reuse: existing-session check and opt-in login with dummy credentials
     verifier.py      independent goal verifier
     goals.py         registered goals with their success criteria
     outcomes.py      outcome accounting: classification of each run and aggregation
-  site/              the local demo site (8 HTML pages)
+  site/              the local demo site (10 HTML pages, including the login and members pages)
   tests/
     test_smoke.py       runs goals A, B, and the impossible goal; asserts the verdicts
     test_safety.py      unit tests for the safety gates: blocked labels, password field, host allowlist
     test_regressions.py loop-level regression tests for the defects found by external review (B1 to B4)
     test_outcomes.py    unit tests for the outcome accounting rules
-    fixtures/site/      fixture pages for the regression tests (no-op buttons, an external link)
+    test_session.py     loop-level tests for session reuse with a persistent profile (B5)
+    test_approval.py    unit and loop-level tests for the approval gate (B6)
+    test_activity.py    test for the per-run activity record (B7)
+    fixtures/site/      fixture pages for the regression tests (no-op buttons, an external link, an irreversible-action button)
   runs/              per-run logs and screenshots (excluded from git, except sample-summary.md)
   generate_docs.py   generates the documentation set below (stdlib only)
   docs/generated/    BRD.md, PRD.md, SDD.md, TSD.md, TRACEABILITY.md (auto-generated, do not edit)
@@ -188,8 +204,8 @@ the `RunConfig` defaults, the site inventory, and the real test
 inventory — and writes five documents to `docs/generated/`:
 
 - `BRD.md`: business objectives (BO-1 to BO-5)
-- `PRD.md`: functional and non-functional requirements (FR-01 to FR-21, NFR-1 to NFR-5), with the recorded results
-- `SDD.md`: modules M1 to M9 mapped to the real files, and the design decisions behind them
+- `PRD.md`: functional and non-functional requirements (FR-01 to FR-24, NFR-1 to NFR-5), with the recorded results
+- `SDD.md`: modules M1 to M10 mapped to the real files, and the design decisions behind them
 - `TSD.md`: the safety-gate unit tests, the browser smoke test, and the coverage gaps
 - `TRACEABILITY.md`: the BO → FR → Module → Test matrix, with honest gaps where a requirement has no dedicated test
 
@@ -206,11 +222,12 @@ Do not edit the generated files by hand; edit `generate_docs.py`.
 - The budget is a stopping limit measured in units per cycle, not a real token count and not a cost measure. It becomes a real token budget when an LLM planner is attached.
 - Free-text goals cannot pass. Only registered goals carry exact success criteria, and only registered goals enter the outcome count.
 - The demo is localhost only by design. The allowlist is configurable in `RunConfig`, but widening it is a deliberate decision, not a default.
+- Session reuse is demonstrated on the practice site only, with its dummy credentials and a cookie-based session. Working inside a real, already-logged-in browser session (the full Aside pattern) is out of scope here: it would use the owner's real browser and accounts.
 
 ## Next steps
 
 - Implement an LLM planner behind the existing `Planner` interface and compare it with the rule-based planner on the same goals and the same verifier.
-- Add a human approval gate before any action on real sites: the agent proposes, a person confirms, then it acts.
+- Make the approval gate interactive: pause at the gate for a human decision and resume the same run after approval, instead of ending the run at the gate.
 - Extend the verifier with per-goal page state checks (for example, a specific element being present), not only URL and text.
 - Record token usage per cycle once an LLM planner is attached, and charge it against the existing budget mechanism.
 
