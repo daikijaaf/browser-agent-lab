@@ -3,6 +3,13 @@
 This module is deliberately separate from the agent and the planner. It
 receives only the final URL and the final page text, and checks them
 against the goal's success criteria. The agent never grades itself.
+
+PASS is possible only for a registered goal: a goal that carries its
+own success criteria (a required URL pattern and/or required page
+text). A free-text goal has no verifiable success condition, so the
+verifier returns FAIL (unverifiable) for it by default, no matter what
+the final page contains (requirement B3). Keyword presence on a page
+is not evidence that a goal was achieved.
 """
 from __future__ import annotations
 
@@ -10,7 +17,6 @@ import re
 from dataclasses import dataclass
 
 from .goals import Goal
-from .planner import goal_tokens
 
 
 @dataclass
@@ -20,6 +26,16 @@ class Verdict:
 
 
 def verify(goal: Goal, final_url: str, final_text: str) -> Verdict:
+    if not goal.success_url_pattern and not goal.required_text:
+        return Verdict(
+            passed=False,
+            details=[
+                "unverifiable goal: no registered success criteria, "
+                "so the verdict is FAIL by default (keyword presence "
+                "is not accepted as evidence of achievement)"
+            ],
+        )
+
     details: list[str] = []
     ok = True
 
@@ -38,13 +54,5 @@ def verify(goal: Goal, final_url: str, final_text: str) -> Verdict:
             else:
                 ok = False
                 details.append(f"page is missing required text: '{needle}'")
-    if not goal.success_url_pattern and not goal.required_text:
-        # Ad hoc goals: weak check, keyword presence only. Stated as such.
-        tokens = goal_tokens(goal.text)
-        present = [t for t in tokens if t in final_text.lower()]
-        ok = len(present) == len(tokens) and bool(tokens)
-        details.append(
-            f"ad hoc goal, keyword check only: {len(present)}/{len(tokens)} goal keywords on final page"
-        )
 
     return Verdict(passed=ok, details=details)

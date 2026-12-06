@@ -17,6 +17,17 @@ class Goal:
     # search) and every string in required_text to appear on the final page.
     success_url_pattern: str = ""
     required_text: tuple[str, ...] = field(default_factory=tuple)
+    # Blocked action classes (safety.BLOCKED_LABEL_PATTERNS terms) that
+    # this goal explicitly authorizes, e.g. ("order",) for a goal whose
+    # registered purpose is to place an order. Only goals defined in
+    # code (registered goals) can carry this; goal_from_text never sets
+    # it, so a free-text goal cannot authorize a blocked action.
+    allow_blocked_terms: tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def registered(self) -> bool:
+        """A goal is registered when it carries verifiable success criteria."""
+        return bool(self.success_url_pattern or self.required_text)
 
 
 GOALS: dict[str, Goal] = {
@@ -38,8 +49,9 @@ GOALS: dict[str, Goal] = {
 def goal_from_text(text: str) -> Goal:
     """Build an ad hoc goal from free text.
 
-    Without registered success criteria the verifier can only check that
-    the key words of the goal appear on the final page, which is a weak
-    check. Registered goals A and B carry exact criteria.
+    A free-text goal carries no success criteria, so the verifier
+    returns FAIL (unverifiable) for it by default: PASS is reserved
+    for registered goals. Registered goals A and B carry exact
+    criteria. A free-text goal also cannot authorize blocked actions.
     """
     return Goal(name="custom", text=text)

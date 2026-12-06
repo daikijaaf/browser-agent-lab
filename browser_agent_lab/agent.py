@@ -5,9 +5,12 @@ stop reason:
   - goal achieved (as judged by the independent verifier module)
   - max steps reached (default 20)
   - the same failure occurs 3 times
+  - 3 actions in a row produce no change to the page (no progress:
+    same URL, same text, same elements before and after the action)
   - the page fails to load
   - the step budget is exhausted (each observe and act cycle costs units;
-    the cap is configurable with --budget)
+    the cap is configurable with --budget). The budget is a stopping
+    limit recorded for safety, not a measure of cost
   - a safety gate is hit (blocked label, credential field, or a host
     outside the allowlist)
 """
@@ -21,7 +24,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import safety
+from . import outcomes, safety
 from .goals import Goal
 from .planner import Element, Observation, Planner, RuleBasedPlanner
 from .verifier import Verdict, verify
@@ -55,6 +58,7 @@ EXTRACT_JS = """
 class RunConfig:
     max_steps: int = 20
     max_same_failure: int = 3
+    max_no_progress: int = 3
     budget_units: int = 200
     allowed_hosts: set[str] = field(default_factory=lambda: {"127.0.0.1", "localhost"})
     headless: bool = True
@@ -79,6 +83,7 @@ class RunResult:
     verdict: Verdict
     budget_used: int
     run_dir: Path
+    outcome: outcomes.OutcomeRecord | None = None
 
 
 class _QuietHandler(SimpleHTTPRequestHandler):
@@ -102,6 +107,14 @@ def observe(page) -> Observation:
         for e in data["elements"]
     ]
     return Observation(url=page.url, title=data["title"], text=data["text"], elements=elements)
+
+
+def _page_signature(page) -> tuple:
+    """A comparable snapshot of the page state: URL, visible text, and
+    the interactive element labels in order. Used to detect actions
+    that changed nothing (no progress)."""
+    data = page.evaluate(EXTRACT_JS)
+    return (page.url, data["text"], tuple(e["label"] for e in data["elements"]))
 
 
 def run_goal(goal: Goal, config: RunConfig | None = None,
@@ -130,6 +143,8 @@ def run_goal(goal: Goal, config: RunConfig | None = None,
     visited: set[str] = set()
     searched = False
     failures: dict[str, int] = {}
+    consecutive_no_progress = 0
+    safety_violation = False
 
     def record(step_no: int, url: str, action: str, reason: str, cost: int, shot: str = ""):
         rec = StepRecord(step_no, url, action, reason, cost, shot)
@@ -174,9 +189,11 @@ def run_goal(goal: Goal, config: RunConfig | None = None,
                 record(0, page.url, "stop",
                        f"safety gate: start page landed on a host outside the allowlist: {page.url}", 0)
                 stop_reason = "safety_gate"
+                safety_violation = True
                 verdict = Verdict(False, [f"start page landed outside the host allowlist: {page.url}"])
                 browser.close()
-                return _finish(goal, steps, stop_reason, page.url, verdict, budget_used, run_dir)
+                return _finish(goal, steps, stop_reason, page.url, verdict, budget_used, run_dir,
+                               safety_violation=True)
 
             for step_no in range(1, config.max_steps + 1):
                 obs = observe(page)
@@ -217,7 +234,8 @@ def run_goal(goal: Goal, config: RunConfig | None = None,
                 element = next((e for e in obs.elements if e.index == action.element_index), None)
 
                 if action.kind == "click" and element is not None:
-                    reason_block = safety.blocked_reason(element.label)
+                    reason_block = safety.blocked_reason(
+                        element.label, allowed_terms=goal.allow_blocked_terms)
                     if reason_block or safety.is_credential_field(vars(element)):
                         record(step_no, obs.url, "stop",
                                f"safety gate: refused to click '{element.label}' ({reason_block or 'credential field'})",
@@ -237,6 +255,8 @@ def run_goal(goal: Goal, config: RunConfig | None = None,
                     stop_reason = "safety_gate"
                     break
 
+                before_signature = (obs.url, obs.text,
+                                    tuple(e.label for e in obs.elements))
                 try:
                     if action.kind == "click":
                         record(step_no, obs.url, "click", action.reason, cost, shot)
@@ -258,11 +278,33 @@ def run_goal(goal: Goal, config: RunConfig | None = None,
                                f"safety gate: navigation landed on a host outside the allowlist: {page.url}",
                                0, shot)
                         stop_reason = "safety_gate"
+                        safety_violation = True
                         verdict = Verdict(
                             False,
                             [f"navigation landed outside the host allowlist: {page.url}"],
                         )
                         break
+                    # No-progress detection (B1): an action that leaves
+                    # the page state unchanged counts as a failure.
+                    # Three in a row stop the run; a state change
+                    # resets the counter.
+                    if _page_signature(page) == before_signature:
+                        consecutive_no_progress += 1
+                        record(step_no, page.url, "no_progress",
+                               f"action produced no page change "
+                               f"(no-progress {consecutive_no_progress} of {config.max_no_progress})",
+                               0, shot)
+                        if consecutive_no_progress >= config.max_no_progress:
+                            record(step_no, page.url, "stop",
+                                   f"stopped: {config.max_no_progress} consecutive actions "
+                                   f"produced no page change", 0, shot)
+                            stop_reason = "no_progress_3_times"
+                            verdict = verify(goal, page.url,
+                                             page.evaluate("() => document.body.innerText"))
+                            final_url = page.url
+                            break
+                    else:
+                        consecutive_no_progress = 0
                 except Exception as exc:
                     key = f"action failed: {type(exc).__name__}"
                     failures[key] = failures.get(key, 0) + 1
@@ -282,13 +324,19 @@ def run_goal(goal: Goal, config: RunConfig | None = None,
         if own_server is not None:
             own_server.shutdown()
 
-    return _finish(goal, steps, stop_reason, final_url, verdict, budget_used, run_dir)
+    return _finish(goal, steps, stop_reason, final_url, verdict, budget_used, run_dir,
+                   safety_violation=safety_violation)
 
 
-def _finish(goal, steps, stop_reason, final_url, verdict, budget_used, run_dir) -> RunResult:
+def _finish(goal, steps, stop_reason, final_url, verdict, budget_used, run_dir,
+            safety_violation: bool = False) -> RunResult:
+    outcome = outcomes.record_for(
+        goal, stop_reason=stop_reason, verdict_passed=verdict.passed,
+        steps=len(steps), safety_violation=safety_violation)
     result = RunResult(goal=goal, steps=steps, stop_reason=stop_reason,
                        final_url=final_url, verdict=verdict,
-                       budget_used=budget_used, run_dir=run_dir)
+                       budget_used=budget_used, run_dir=run_dir,
+                       outcome=outcome)
     summary = {
         "goal": goal.text,
         "steps_taken": len(steps),
@@ -297,6 +345,12 @@ def _finish(goal, steps, stop_reason, final_url, verdict, budget_used, run_dir) 
         "budget_used": budget_used,
         "verifier_passed": verdict.passed,
         "verifier_details": verdict.details,
+        "outcome": {
+            "unit": outcomes.OUTCOME_UNIT,
+            "registered_goal": outcome.registered,
+            "counted_as_outcome": outcome.outcome,
+            "excluded_reason": outcome.excluded_reason,
+        },
     }
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False),
                                           encoding="utf-8")
