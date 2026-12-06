@@ -1,13 +1,20 @@
 """Safety gates.
 
-Two gates are enforced before every action and on every navigation:
+The agent loop enforces these gates:
 
-1. Blocked actions: the agent refuses to click an element whose label
-   indicates a purchase, a payment, an order submission, sending, or a
-   login credential field. It also refuses to type into password or
-   credential inputs.
-2. Host allowlist: navigation is limited to the configured hosts
-   (localhost for the demo). A link that leaves the allowlist is refused.
+1. Blocked actions, checked before every action: the agent refuses to
+   click an element whose label indicates a purchase, a payment, an
+   order submission, sending, or a login credential field. It also
+   refuses to type into password or credential inputs.
+2. Host allowlist, checked before a click: navigation is limited to
+   the configured hosts (localhost for the demo). A link whose href
+   leaves the allowlist is refused before it is followed.
+3. Host allowlist, enforced again during and after navigation: every
+   request the page makes is intercepted, and a request to a host
+   outside the allowlist is aborted. After each navigation completes,
+   the landed URL is checked again; if its host is outside the
+   allowlist, the run stops with the stop reason "safety_gate" and the
+   landed URL is written to the log.
 """
 from __future__ import annotations
 

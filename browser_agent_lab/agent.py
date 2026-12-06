@@ -143,6 +143,23 @@ def run_goal(goal: Goal, config: RunConfig | None = None,
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=config.headless)
             page = browser.new_page()
+
+            def _guard_request(route):
+                # Request level allowlist: abort any request to a host
+                # outside the allowlist before it leaves the browser.
+                # Non-HTTP schemes (about:, data:) are not navigations
+                # to a host and are let through.
+                from urllib.parse import urlparse
+
+                parsed = urlparse(route.request.url)
+                if parsed.scheme in ("http", "https") and not safety.host_allowed(
+                    route.request.url, config.allowed_hosts
+                ):
+                    route.abort()
+                else:
+                    route.continue_()
+
+            page.route("**/*", _guard_request)
             start_url = base_url + goal.start_path
             try:
                 page.goto(start_url, timeout=10_000)
@@ -152,6 +169,14 @@ def run_goal(goal: Goal, config: RunConfig | None = None,
                 verdict = Verdict(False, [f"start page failed to load: {exc}"])
                 browser.close()
                 return _finish(goal, steps, stop_reason, start_url, verdict, budget_used, run_dir)
+
+            if not safety.host_allowed(page.url, config.allowed_hosts):
+                record(0, page.url, "stop",
+                       f"safety gate: start page landed on a host outside the allowlist: {page.url}", 0)
+                stop_reason = "safety_gate"
+                verdict = Verdict(False, [f"start page landed outside the host allowlist: {page.url}"])
+                browser.close()
+                return _finish(goal, steps, stop_reason, page.url, verdict, budget_used, run_dir)
 
             for step_no in range(1, config.max_steps + 1):
                 obs = observe(page)
@@ -224,6 +249,20 @@ def run_goal(goal: Goal, config: RunConfig | None = None,
                         page.press(f"[data-bal-idx='{action.element_index}']", "Enter")
                         page.wait_for_load_state("load", timeout=10_000)
                         searched = True
+                    # Post-navigation allowlist check: the pre-click href
+                    # check cannot see redirects or script driven
+                    # navigation, so the landed URL is checked again. A
+                    # landing outside the allowlist stops the run.
+                    if not safety.host_allowed(page.url, config.allowed_hosts):
+                        record(step_no, page.url, "stop",
+                               f"safety gate: navigation landed on a host outside the allowlist: {page.url}",
+                               0, shot)
+                        stop_reason = "safety_gate"
+                        verdict = Verdict(
+                            False,
+                            [f"navigation landed outside the host allowlist: {page.url}"],
+                        )
+                        break
                 except Exception as exc:
                     key = f"action failed: {type(exc).__name__}"
                     failures[key] = failures.get(key, 0) + 1
