@@ -10,4 +10,4 @@ Outcomes (unit: a goal achievement confirmed by the verifier): 2 outcomes in 2 r
 | B: Find the opening hours and closing day on the official information page | 2 | goal_achieved | 27 of 200 units | PASS | Yes |
 | Custom: Find the quantum cooking masterclass and open Unit 9 | 3 | same_failure_3_times | 42 of 200 units | FAIL (unverifiable free-text goal) | No (free-text goal) |
 
-Full per-run logs (`steps.jsonl`, `summary.json`, screenshots) are written under `runs/` on every run and are excluded from version control except for this file.
+Full per-run logs (`steps.jsonl`, `summary.json`, `activity.md`, screenshots) are written under `runs/` on every run and are excluded from version control except for this file.
