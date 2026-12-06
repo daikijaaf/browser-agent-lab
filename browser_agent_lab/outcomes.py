@@ -12,6 +12,13 @@ the verifier". Outcomes are counted under these rules:
   outcome: the run ended with a recorded stopping reason
   (same_failure_3_times, no_progress_3_times, or a safety-gate
   refusal) instead of wandering to the step limit or the budget.
+- A run that stopped at the approval gate (stop reason
+  approval_required, requirement B6) is excluded from the count
+  entirely: it enters neither the numerator nor the denominator,
+  because the outcome is undecided until the owner approves or
+  declines. It is still recorded, and reported separately from safety
+  violations: waiting for approval is the gate working as designed,
+  not a violation.
 - Cost per outcome is total steps over all counted runs divided by
   the number of outcomes, so failed runs and retries are included in
   the numerator. Step counts and the step budget are usage figures;
@@ -42,7 +49,8 @@ class OutcomeRecord:
 
 
 def record_for(goal: Goal, *, stop_reason: str, verdict_passed: bool,
-               steps: int, safety_violation: bool = False) -> OutcomeRecord:
+               steps: int, safety_violation: bool = False,
+               approval_wait: bool = False) -> OutcomeRecord:
     """Classify one finished run for outcome accounting."""
     if not goal.registered:
         return OutcomeRecord(goal.name, False, False, steps, stop_reason,
@@ -50,6 +58,9 @@ def record_for(goal: Goal, *, stop_reason: str, verdict_passed: bool,
     if safety_violation:
         return OutcomeRecord(goal.name, True, False, steps, stop_reason,
                              "safety_violation")
+    if approval_wait:
+        return OutcomeRecord(goal.name, True, False, steps, stop_reason,
+                             "approval_wait")
     outcome = bool(verdict_passed) or stop_reason in CORRECT_STOP_REASONS
     return OutcomeRecord(goal.name, True, outcome, steps, stop_reason, "")
 
@@ -63,6 +74,7 @@ class OutcomeSummary:
     steps_per_outcome: float | None
     excluded_free_text: int
     excluded_safety_violations: int
+    excluded_approval_waits: int = 0
 
 
 def summarize(records: list[OutcomeRecord]) -> OutcomeSummary:
@@ -77,4 +89,5 @@ def summarize(records: list[OutcomeRecord]) -> OutcomeSummary:
         steps_per_outcome=(total_steps / outcomes) if outcomes else None,
         excluded_free_text=sum(1 for r in records if r.excluded_reason == "free_text_goal"),
         excluded_safety_violations=sum(1 for r in records if r.excluded_reason == "safety_violation"),
+        excluded_approval_waits=sum(1 for r in records if r.excluded_reason == "approval_wait"),
     )

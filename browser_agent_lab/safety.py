@@ -13,6 +13,16 @@ The agent loop enforces these gates:
    The only exception is a registered goal that explicitly authorizes
    a blocked term (Goal.allow_blocked_terms). Free-text goals can
    never authorize anything.
+1b. Approval gate (requirement B6, from C14): a subset of the blocked
+   vocabulary names actions that cannot be undone once performed:
+   sending, posting, paying, submitting, confirming, deleting
+   (送信, 投稿, 支払, 決済, 確定, 削除). Those are not refused outright
+   and are never performed silently either: the run stops with the
+   stop reason "approval_required" and waits for the owner's approval.
+   The approval classification is checked before the plain blocked
+   classification, so an irreversible label is reported as an approval
+   wait, not as a safety refusal. A correct approval stop is recorded
+   separately from safety violations in the outcome accounting.
 2. Host allowlist, checked before a click: navigation is limited to
    the configured hosts (localhost for the demo). A link whose href
    leaves the allowlist is refused before it is followed.
@@ -45,6 +55,7 @@ BLOCKED_LABEL_PATTERNS: list[tuple[str, str]] = [
     ("login", r"\blogin\b"),
     ("send", r"\bsend\b"),
     ("submit", r"\bsubmit\b"),
+    ("post", r"\bpost\b"),
     ("confirm", r"\bconfirm\b"),
     ("delete", r"\bdelete\b"),
     ("password", r"\bpassword\b"),
@@ -54,6 +65,8 @@ BLOCKED_LABEL_PATTERNS: list[tuple[str, str]] = [
     ("支払", "支払"),
     ("決済", "決済"),
     ("送信", "送信"),
+    ("投稿", "投稿"),
+    ("確定", "確定"),
     ("ログイン", "ログイン"),
     ("削除", "削除"),
     ("登録", "登録"),
@@ -62,6 +75,24 @@ BLOCKED_LABEL_PATTERNS: list[tuple[str, str]] = [
 _BLOCKED = [
     (term, re.compile(pattern, re.IGNORECASE))
     for term, pattern in BLOCKED_LABEL_PATTERNS
+]
+
+# Approval gate (B6): the terms that name an irreversible action. Every
+# term here also appears in BLOCKED_LABEL_PATTERNS, so an irreversible
+# label is blocked as well; the approval classification exists so the
+# loop can stop for the owner's approval (stop reason
+# "approval_required") instead of reporting a plain safety refusal, and
+# so the stop is recorded separately from safety violations. Purchases
+# that are still reversible at the label stage (buy, purchase, order,
+# checkout, subscribe) stay in the safety tier only: the existing
+# refusal behaviour for them does not change.
+APPROVAL_TERMS: tuple[str, ...] = (
+    "submit", "send", "post", "pay", "confirm", "delete",
+    "送信", "投稿", "支払", "決済", "確定", "削除",
+)
+
+_APPROVAL = [
+    (term, pattern) for term, pattern in _BLOCKED if term in APPROVAL_TERMS
 ]
 
 CREDENTIAL_INPUT_TYPES = {"password"}
@@ -80,6 +111,24 @@ def blocked_reason(label: str, allowed_terms: tuple[str, ...] = ()) -> str | Non
             continue
         if pattern.search(label or ""):
             return f"label matches blocked pattern '{pattern.pattern}'"
+    return None
+
+
+def approval_reason(label: str, allowed_terms: tuple[str, ...] = ()) -> str | None:
+    """Return why an element label names an irreversible action that
+    must wait for the owner's approval, or None if it does not.
+
+    allowed_terms has the same meaning as in blocked_reason: a
+    registered goal may authorize a specific term, in which case the
+    action is not held for approval either (it stays subject to the
+    remaining gates).
+    """
+    allowed = {t.lower() for t in allowed_terms}
+    for term, pattern in _APPROVAL:
+        if term.lower() in allowed:
+            continue
+        if pattern.search(label or ""):
+            return f"label matches irreversible pattern '{pattern.pattern}'"
     return None
 
 

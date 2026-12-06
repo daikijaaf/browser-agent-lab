@@ -43,6 +43,13 @@ GOALS: dict[str, Goal] = {
         success_url_pattern=r"/info\.html$",
         required_text=("Opening hours: 9:00 to 18:00", "Closed on Mondays"),
     ),
+    "C": Goal(
+        name="C",
+        text="Open the members page",
+        start_path="/member.html",
+        success_url_pattern=r"/member\.html$",
+        required_text=("Members area", "Welcome back"),
+    ),
 }
 
 

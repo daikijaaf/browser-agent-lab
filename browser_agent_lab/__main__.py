@@ -3,6 +3,7 @@
 Examples:
     python -m browser_agent_lab run --goal A
     python -m browser_agent_lab run --goal B
+    python -m browser_agent_lab run --goal C --profile ./profile --login
     python -m browser_agent_lab run --goal "Find the free AI agents course and open Unit 1"
     python -m browser_agent_lab docs
 """
@@ -41,11 +42,19 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="run one goal against the local demo site")
     run.add_argument("--goal", required=True,
-                     help="a registered goal key (A or B) or a free-text goal")
+                     help="a registered goal key (A, B or C) or a free-text goal")
     run.add_argument("--max-steps", type=int, default=20)
     run.add_argument("--budget", type=int, default=200,
                      help="step budget in units; each observe and act cycle costs units")
     run.add_argument("--headed", action="store_true", help="show the browser window")
+    run.add_argument("--profile", default=None, metavar="DIR",
+                     help="persistent browser profile directory (Playwright "
+                          "launch_persistent_context); login state stored in the "
+                          "profile carries over to later runs")
+    run.add_argument("--login", action="store_true",
+                     help="make sure a practice-site login session exists before "
+                          "the run, reusing the profile's session when present; "
+                          "uses the practice site's dummy credentials")
     sub.add_parser("docs", help="regenerate the documentation set in docs/generated/")
     args = parser.parse_args(argv)
 
@@ -66,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
         result = run_goal(
             goal,
             RunConfig(max_steps=args.max_steps, budget_units=args.budget,
-                      headless=not args.headed),
+                      headless=not args.headed,
+                      profile_dir=args.profile, auto_login=args.login),
         )
         exit_code = 0 if result.verdict.passed else 1
         # The run is complete and its verdict is known: regenerate the
