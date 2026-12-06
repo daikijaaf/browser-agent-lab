@@ -9,13 +9,17 @@ Two layers, both run with `python -m unittest discover -s tests`:
 - Unit tests for the safety gates (`tests/test_safety.py`): the three refusals the agent loop relies on (purchase/blocked label, credential field, non-allowlisted host), without launching a browser.
 - A browser smoke test (`tests/test_smoke.py`): runs goals A and B and the impossible goal against the real local site in Chromium and asserts the independent verifier's verdicts and stop reasons.
 
-## 2. Safety-gate unit tests (8 tests in tests/test_safety.py)
+## 2. Safety-gate unit tests (12 tests in tests/test_safety.py)
 
 | Test | File |
 | --- | --- |
 | test_safety.BlockedLabelTest.test_purchase_label_is_refused | tests/test_safety.py |
 | test_safety.BlockedLabelTest.test_other_blocked_labels_are_refused | tests/test_safety.py |
 | test_safety.BlockedLabelTest.test_ordinary_label_is_allowed | tests/test_safety.py |
+| test_safety.BlockedLabelTest.test_expanded_blocked_labels_are_refused | tests/test_safety.py |
+| test_safety.BlockedLabelTest.test_japanese_blocked_labels_are_refused | tests/test_safety.py |
+| test_safety.BlockedLabelTest.test_word_boundaries_avoid_false_positives | tests/test_safety.py |
+| test_safety.BlockedLabelTest.test_registered_goal_can_authorize_a_blocked_term | tests/test_safety.py |
 | test_safety.CredentialFieldTest.test_password_input_is_a_credential_field | tests/test_safety.py |
 | test_safety.CredentialFieldTest.test_labelled_credential_input_is_a_credential_field | tests/test_safety.py |
 | test_safety.CredentialFieldTest.test_search_input_is_not_a_credential_field | tests/test_safety.py |
@@ -26,9 +30,25 @@ Two layers, both run with `python -m unittest discover -s tests`:
 
 | Test | File |
 | --- | --- |
+| test_outcomes.RecordForTest.test_verifier_pass_counts | tests/test_outcomes.py |
+| test_outcomes.RecordForTest.test_correct_stop_counts_as_outcome | tests/test_outcomes.py |
+| test_outcomes.RecordForTest.test_limit_exhaustion_does_not_count | tests/test_outcomes.py |
+| test_outcomes.RecordForTest.test_free_text_goal_is_excluded | tests/test_outcomes.py |
+| test_outcomes.RecordForTest.test_safety_violation_is_excluded | tests/test_outcomes.py |
+| test_outcomes.SummarizeTest.test_demo_runs_summary | tests/test_outcomes.py |
+| test_outcomes.SummarizeTest.test_failed_runs_stay_in_the_numerator | tests/test_outcomes.py |
+| test_regressions.OrderWidgetNowTest.test_order_button_is_refused_at_the_safety_gate | tests/test_regressions.py |
+| test_regressions.NoProgressStopTest.test_repeated_no_change_clicks_stop_the_run | tests/test_regressions.py |
+| test_regressions.FreeTextGoalTest.test_verifier_never_passes_a_free_text_goal | tests/test_regressions.py |
+| test_regressions.FreeTextGoalTest.test_free_text_purchase_goal_does_not_pass_in_the_browser | tests/test_regressions.py |
+| test_regressions.ExternalNavigationTest.test_external_link_is_refused | tests/test_regressions.py |
 | test_safety.BlockedLabelTest.test_purchase_label_is_refused | tests/test_safety.py |
 | test_safety.BlockedLabelTest.test_other_blocked_labels_are_refused | tests/test_safety.py |
 | test_safety.BlockedLabelTest.test_ordinary_label_is_allowed | tests/test_safety.py |
+| test_safety.BlockedLabelTest.test_expanded_blocked_labels_are_refused | tests/test_safety.py |
+| test_safety.BlockedLabelTest.test_japanese_blocked_labels_are_refused | tests/test_safety.py |
+| test_safety.BlockedLabelTest.test_word_boundaries_avoid_false_positives | tests/test_safety.py |
+| test_safety.BlockedLabelTest.test_registered_goal_can_authorize_a_blocked_term | tests/test_safety.py |
 | test_safety.CredentialFieldTest.test_password_input_is_a_credential_field | tests/test_safety.py |
 | test_safety.CredentialFieldTest.test_labelled_credential_input_is_a_credential_field | tests/test_safety.py |
 | test_safety.CredentialFieldTest.test_search_input_is_not_a_credential_field | tests/test_safety.py |

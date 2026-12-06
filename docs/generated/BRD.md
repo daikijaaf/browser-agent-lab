@@ -35,5 +35,5 @@ Out of scope: acting on real external websites (the demo is localhost only by de
 - Registered goals: A: "Find the free AI agents course and open Unit 1" (URL pattern `/unit1\.html$`, required text: 'Unit 1', 'free AI Agents course'); B: "Find the opening hours and closing day on the official information page" (URL pattern `/info\.html$`, required text: 'Opening hours: 9:00 to 18:00', 'Closed on Mondays')
 - Practice site: 8 HTML pages (course-ai-agents.html, course-python.html, course-spreadsheet.html, courses.html, index.html, info.html, unit1.html, unit2.html)
 - RunConfig defaults: max_steps=20, max_same_failure=3, budget_units=200, allowed_hosts=['127.0.0.1', 'localhost'], headless=True
-- Blocked label patterns in safety.py: 10 (\bbuy\b, \bpurchase\b, \bpay(ment)?\b, \bcheckout\b, \bsubmit order\b, \bplace order\b, \bsend\b, \blog ?in\b, \bsign ?in\b, \bpassword\b)
+- Blocked label patterns in safety.py: 25 (\bbuy\b, \bpurchase\b, \bpay(ment)?\b, \bcheckout\b, \border\b, \bsubmit order\b, \bplace order\b, \bsubscri(be|ption)\b, \bsign ?up\b, \bsign ?in\b, \blog ?in\b, \blogin\b, \bsend\b, \bsubmit\b, \bconfirm\b, \bdelete\b, \bpassword\b, 購入, 注文, 支払, 決済, 送信, ログイン, 削除, 登録)
 - Credential input types: ['password']; label hints: password, username, email address, credit card, card number
